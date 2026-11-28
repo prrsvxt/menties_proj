@@ -6,8 +6,8 @@ import logging
 from redis import asyncio as redis_async
 
 from src.config import Settings
-from src.cache.redis_cache import RedisCache
-from src.db import create_session_factory, create_engine
+from src.infrastructure.redis_cache import RedisCache
+from src.infrastructure.db import create_session_factory, create_engine
 
 logger = logging.getLogger(__name__)
 

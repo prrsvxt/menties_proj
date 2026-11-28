@@ -12,15 +12,25 @@ import asyncio
 import os
 
 
-from src.cache.redis_cache import RedisCache
+from src.infrastructure.redis_cache import RedisCache
 from src.application import get_app
 from src.dependencies.cache_deps import get_redis
-from src.dependencies.project_deps import get_project_unit_of_work
-from src.dependencies.users_deps import get_user_unit_of_work
-from src.dependencies.workspace_deps import get_workspace_uow
-from src.UoW.project_UoW import ProjectUoW
-from src.UoW.user_UoW import UserUoW
-from src.UoW.workspace_UoW import WorkspaceUoW
+from src.dependencies.project_deps import (
+    get_project_unit_of_work,
+    get_project_repository,
+)
+from src.dependencies.users_deps import (
+    get_user_unit_of_work,
+    get_user_repository,
+)
+from src.dependencies.workspace_deps import (
+    get_workspace_uow,
+    get_workspace_repository,
+)
+from src.infrastructure.unit_of_work import UnitOfWork
+from src.repositories.project_repository import ProjectRepository
+from src.repositories.user_repository import UserRepository
+from src.repositories.workspace_repository import WorkspaceRepository
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def async_postgres():
@@ -140,26 +150,39 @@ async def redis_cache(async_redis):
 async def app(session_factory, redis_cache):
     app = get_app()
 
-    def override_get_project_uow():
-        return ProjectUoW(session_factory)
+    async with session_factory() as session:
+        def override_get_project_uow():
+            return UnitOfWork(session)
 
-    def override_get_workspace_uow():
-        return WorkspaceUoW(session_factory)
+        def override_get_project_repository():
+            return ProjectRepository(session)
 
-    def override_get_user_uow():
-        return UserUoW(session_factory)
+        def override_get_workspace_uow():
+            return UnitOfWork(session)
 
-    async def override_get_redis():
-        return redis_cache
+        def override_get_workspace_repository():
+            return WorkspaceRepository(session)
 
-    app.dependency_overrides[get_project_unit_of_work] = override_get_project_uow
-    app.dependency_overrides[get_workspace_uow] = override_get_workspace_uow
-    app.dependency_overrides[get_user_unit_of_work] = override_get_user_uow
-    app.dependency_overrides[get_redis] = override_get_redis
+        def override_get_user_uow():
+            return UnitOfWork(session)
 
-    yield app
+        def override_get_user_repository():
+            return UserRepository(session)
 
-    app.dependency_overrides.clear()
+        async def override_get_redis():
+            return redis_cache
+
+        app.dependency_overrides[get_project_unit_of_work] = override_get_project_uow
+        app.dependency_overrides[get_project_repository] = override_get_project_repository
+        app.dependency_overrides[get_workspace_uow] = override_get_workspace_uow
+        app.dependency_overrides[get_workspace_repository] = override_get_workspace_repository
+        app.dependency_overrides[get_user_unit_of_work] = override_get_user_uow
+        app.dependency_overrides[get_user_repository] = override_get_user_repository
+        app.dependency_overrides[get_redis] = override_get_redis
+
+        yield app
+
+        app.dependency_overrides.clear()
 
 
 @pytest_asyncio.fixture(scope='function', loop_scope='function')

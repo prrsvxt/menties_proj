@@ -21,20 +21,8 @@ def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSessi
 
     return SessionFactory
 
-async def get_transactional_session(
-        request: Request
-) -> AsyncGenerator[AsyncSession, None]:
 
-    SessionFactory = request.app.state.session_factory
-    
-    async with SessionFactory() as session:
-        async with session.begin():
-            yield session
-
-
-async def get_session(
-        request: Request
-) -> AsyncGenerator[AsyncSession, None]:
+async def get_session(request: Request) -> AsyncGenerator[AsyncSession, None]:
 
     SessionFactory = request.app.state.session_factory
     

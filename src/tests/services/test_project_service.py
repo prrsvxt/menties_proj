@@ -3,7 +3,7 @@ import pytest_asyncio
 from uuid import uuid4
 
 from src.services.project_service import ProjectService
-from src.UoW.project_UoW import ProjectUoW
+from src.infrastructure.unit_of_work import UnitOfWork
 from src.repositories.project_repository import ProjectRepository
 from src.mappers.project_mapper import ProjectMapper
 from src.schemas.project import ProjectCreate, ProjectStatus, ProjectUpdate, ProjectResponse
@@ -33,11 +33,13 @@ async def create_projects(
 
 @pytest_asyncio.fixture(scope='function', loop_scope='function')
 async def project_service(session_factory, redis_cache) -> ProjectService:
-    unit_of_work = ProjectUoW(session_factory)
-    mapper = ProjectMapper()
-    project_service = ProjectService(unit_of_work, mapper, redis_cache)
+    async with session_factory() as session:
+        unit_of_work = UnitOfWork(session)
+        repository = ProjectRepository(session)
+        mapper = ProjectMapper()
+        project_service = ProjectService(unit_of_work, repository, mapper, redis_cache)
 
-    return project_service
+        yield project_service
 
 
 @pytest.mark.asyncio

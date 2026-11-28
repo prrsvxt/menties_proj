@@ -1,6 +1,4 @@
-import logging
 from uuid import UUID
-from redis.exceptions import RedisError
 
 from src.schemas.project import (
     ProjectCreate,
@@ -13,11 +11,9 @@ from src.mappers.project_mapper import ProjectMapper
 from src.models.project import Project
 from src.exceptions.general_errors import NotFoundError
 from src.services.service import Service
-from src.cache.redis_cache import RedisCache
-from src.UoW.project_UoW import ProjectUoW
+from src.infrastructure.redis_cache import RedisCache
+from src.infrastructure.unit_of_work import UnitOfWork
 
-
-logger = logging.getLogger(__name__)
 
 class ProjectService(Service):
     CACHE_VERSION = 'v1'
@@ -25,11 +21,13 @@ class ProjectService(Service):
 
     def __init__(
             self, 
-            unit_of_work: ProjectUoW, 
+            unit_of_work: UnitOfWork, 
+            repository: ProjectRepository,
             mapper: ProjectMapper,
             redis: RedisCache
         ):
         self.unit_of_work = unit_of_work
+        self.repository = repository
         self.mapper = mapper
         self.redis = redis
 
@@ -52,8 +50,8 @@ class ProjectService(Service):
             project_id: UUID
     ) -> Project:
 
-        async with self.unit_of_work as uow:
-            project = await uow.project_repository.get_project_by_id(project_id)
+        async with self.unit_of_work:
+            project = await self.repository.get_project_by_id(project_id)
 
         if project is None:
             raise NotFoundError(f'Project with ID={project_id} not found')
@@ -65,11 +63,7 @@ class ProjectService(Service):
             project_id: UUID
     ) -> ProjectResponse:
 
-        try:
-            cached_project = await self.redis.get(self.project_key(project_id))
-        except RedisError:
-            logger.exception(f'Redis error occured at {__name__}, method: redis.get')
-            cached_project = None
+        cached_project = await self.redis.get(self.project_key(project_id))
 
         if cached_project:
             return ProjectResponse.model_validate_json(cached_project)
@@ -77,13 +71,10 @@ class ProjectService(Service):
         project = await self._get_project_by_id(project_id)
         project_response = self.mapper.project_response_map(project)
 
-        try:
-            await self.redis.set(
-                self.project_key(project_id),
-                project_response.model_dump_json()
-            )
-        except RedisError:
-            logger.exception(f'Redis error occured at {__name__}, method: redis.set')
+        await self.redis.set(
+            self.project_key(project_id),
+            project_response.model_dump_json()
+        )
         return project_response
 
 
@@ -100,19 +91,15 @@ class ProjectService(Service):
         cache_version = await self.redis.get_list_version(self.PROJECTS_LIST_VERSION_KEY)
 
         if cache_version:
-            try:
-                cached_data = await self.redis.get(
-                    self.project_list_version(cache_version, limit, cursor)
-                )
-            except RedisError:
-                logger.exception(f'Redis error occured at {__name__}, method: redis.get')
-                cached_data = None
+            cached_data = await self.redis.get(
+                self.project_list_version(cache_version, limit, cursor)
+            )
 
             if cached_data:
                 return ProjectPaginationResponse.model_validate_json(cached_data)
                    
-        async with self.unit_of_work as uow:
-            projects = await uow.project_repository.get_paginated_projects(
+        async with self.unit_of_work:
+            projects = await self.repository.get_paginated_projects(
                     limit=limit,
                     cursor_project_id=cursor_project_id,
                     cursor_timestamp=cursor_timestamp,
@@ -130,17 +117,14 @@ class ProjectService(Service):
         )
 
         if cache_version:
-            try:
-                await self.redis.set(
-                    self.project_list_version(
-                        int(cache_version),
-                        limit,
-                        cursor
-                    ),
-                    project_pagination_response.model_dump_json()
-                )
-            except RedisError:
-                logger.exception(f'Redis error occured at {__name__}, method: redis.set')
+            await self.redis.set(
+                self.project_list_version(
+                    int(cache_version),
+                    limit,
+                    cursor
+                ),
+                project_pagination_response.model_dump_json()
+            )
         return project_pagination_response
 
     async def create_project(
@@ -148,21 +132,14 @@ class ProjectService(Service):
             data: ProjectCreate
     ) -> ProjectResponse:
         project_model = self.mapper.project_create_map(data)
-        async with self.unit_of_work as uow:
-            project = await uow.project_repository.create_project(project_model)
+        async with self.unit_of_work:
+            project = await self.repository.create_project(project_model)
         project_response = self.mapper.project_response_map(project)
-        try:
-            await self.redis.set(
-                self.project_key(project.id),
-                project_response.model_dump_json()
-            )
-        except RedisError:
-            logger.exception(f'Redis error occured at {__name__}, method: redis.set')
-        try:
-            await self.redis.incr(self.PROJECTS_LIST_VERSION_KEY)
-            
-        except RedisError:
-            logger.exception(f'Redis error occured at {__name__}, method: redis.incr')
+        await self.redis.set(
+            self.project_key(project.id),
+            project_response.model_dump_json()
+        )
+        await self.redis.incr(self.PROJECTS_LIST_VERSION_KEY)
         return project_response
 
     async def update_project(
@@ -171,28 +148,22 @@ class ProjectService(Service):
             data: ProjectUpdate
     ) -> ProjectResponse:
 
-        async with self.unit_of_work as uow:
-            project = await uow.project_repository.get_project_with_lock(project_id)
+        async with self.unit_of_work:
+            project = await self.repository.get_project_with_lock(project_id)
 
             if project is None:
                 raise NotFoundError(f'Project with ID={project_id} not found')
 
             project, tags = self.mapper.project_update_map(data, project)
-            project = await uow.project_repository.update_project(project, tags)
+            project = await self.repository.update_project(project, tags)
 
         project_response = self.mapper.project_response_map(project)
-        try:
-            await self.redis.set(
-                self.project_key(project_id),
-                project_response.model_dump_json()
-            )
-        except RedisError:
-            logger.exception(f'Redis error occured at {__name__}, method: redis.set')
+        await self.redis.set(
+            self.project_key(project_id),
+            project_response.model_dump_json()
+        )
 
-        try:
-            await self.redis.incr(self.PROJECTS_LIST_VERSION_KEY)
-        except RedisError:
-            logger.exception(f'Redis error occured at {__name__}, method: redis.incr')
+        await self.redis.incr(self.PROJECTS_LIST_VERSION_KEY)
 
         return project_response
 
@@ -200,16 +171,10 @@ class ProjectService(Service):
             self, 
             project_id: UUID
     ) -> None:
-        async with self.unit_of_work as uow:
-            project = await uow.project_repository.get_project_by_id(project_id)
+        async with self.unit_of_work:
+            project = await self.repository.get_project_by_id(project_id)
             if project:
-                await uow.project_repository.delete_project(project)
-        try:
-            await self.redis.delete([self.project_key(project_id)])
-        except RedisError:
-            logger.exception(f'Redis error occured at {__name__}, method: redis.delete')
+                await self.repository.delete_project(project)
+        await self.redis.delete([self.project_key(project_id)])
 
-        try:
-            await self.redis.incr(self.PROJECTS_LIST_VERSION_KEY)
-        except RedisError:
-            logger.exception(f'Redis error occured at {__name__}, method: redis.incr')
+        await self.redis.incr(self.PROJECTS_LIST_VERSION_KEY)

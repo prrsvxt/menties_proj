@@ -3,7 +3,7 @@ import pytest_asyncio
 from uuid import uuid4
 
 from src.services.workspace_service import WorkspaceService
-from src.UoW.workspace_UoW import WorkspaceUoW
+from src.infrastructure.unit_of_work import UnitOfWork
 from src.repositories.workspace_repository import WorkspaceRepository
 from src.mappers.workspace_mapper import WorkspaceMapper
 from src.schemas.workspace import WorkspaceCreate, WorkspaceUpdate, WorkspaceResponse
@@ -42,11 +42,13 @@ async def create_workspaces(
 
 @pytest_asyncio.fixture(scope='function', loop_scope='function')
 async def workspace_service(session_factory, redis_cache):
-    unit_of_work = WorkspaceUoW(session_factory)
-    mapper = WorkspaceMapper()
-    workspace_service = WorkspaceService(unit_of_work, mapper, redis_cache)
+    async with session_factory() as session:
+        unit_of_work = UnitOfWork(session)
+        repository = WorkspaceRepository(session)
+        mapper = WorkspaceMapper()
+        workspace_service = WorkspaceService(unit_of_work, repository, mapper, redis_cache)
 
-    return workspace_service
+        yield workspace_service
 
 
 @pytest.mark.asyncio

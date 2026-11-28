@@ -1,26 +1,32 @@
-from fastapi import Depends, Request
+from fastapi import Depends
+from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Annotated
 
 from src.services.user_service import UserService
 from src.mappers.user_mapper import UserMapper
-from src.cache.redis_cache import RedisCache
+from src.infrastructure.redis_cache import RedisCache
 from src.dependencies.cache_deps import get_redis
-from src.UoW.user_UoW import UserUoW
+from src.infrastructure.unit_of_work import UnitOfWork
+from src.infrastructure.db import get_session
+from src.repositories.user_repository import UserRepository
 
 
 def get_user_mapper() -> UserMapper:
     return UserMapper()
 
-def get_user_unit_of_work(request: Request) -> UserUoW:
-    session_factory = request.app.state.session_factory
-    return UserUoW(session_factory)
+def get_user_unit_of_work(session: AsyncSession = Depends(get_session)) -> UnitOfWork:
+    return UnitOfWork(session)
+
+def get_user_repository(session: AsyncSession = Depends(get_session)) -> UserRepository:
+    return UserRepository(session)
 
 def get_user_service(
-    unit_of_work: UserUoW = Depends(get_user_unit_of_work),
+    unit_of_work: UnitOfWork = Depends(get_user_unit_of_work),
+    repository: UserRepository = Depends(get_user_repository),
     mapper: UserMapper = Depends(get_user_mapper),
     redis: RedisCache = Depends(get_redis),
 ) -> UserService:
-    return UserService(unit_of_work, mapper, redis)
+    return UserService(unit_of_work, repository, mapper, redis)
 
 
 GetUserService = Annotated[

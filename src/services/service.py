@@ -3,7 +3,7 @@ from uuid import UUID
 from datetime import datetime
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 
-from src.cache.redis_cache import RedisCache
+from src.infrastructure.redis_cache import RedisCache
 
 class Service:
     def cursor_decode(self, cursor: str) -> tuple[UUID, datetime]:

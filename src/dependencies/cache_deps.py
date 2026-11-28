@@ -1,6 +1,6 @@
 from fastapi import Request
 
-from src.cache.redis_cache import RedisCache
+from src.infrastructure.redis_cache import RedisCache
 
 
 def get_redis(request: Request) -> RedisCache:
