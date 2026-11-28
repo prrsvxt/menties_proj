@@ -1,45 +1,35 @@
 from fastapi import Depends
-from typing import Annotated
 from sqlalchemy.ext.asyncio import AsyncSession
+from typing import Annotated
 
 from src.services.user_service import UserService
-from src.repositories.user_repository import UserRepository
-from src.db import get_session, get_transactional_session
 from src.mappers.user_mapper import UserMapper
+from src.infrastructure.redis_cache import RedisCache
+from src.dependencies.cache_deps import get_redis
+from src.infrastructure.unit_of_work import UnitOfWork
+from src.infrastructure.db import get_session
+from src.repositories.user_repository import UserRepository
 
 
 def get_user_mapper() -> UserMapper:
     return UserMapper()
 
-def get_user_repository(
-    db: AsyncSession = Depends(get_session),
-) -> UserRepository:
-    return UserRepository(db)
+def get_user_unit_of_work(session: AsyncSession = Depends(get_session)) -> UnitOfWork:
+    return UnitOfWork(session)
 
-def get_transactional_user_repository(
-    db: AsyncSession = Depends(get_transactional_session),
-) -> UserRepository:
-    return UserRepository(db)
+def get_user_repository(session: AsyncSession = Depends(get_session)) -> UserRepository:
+    return UserRepository(session)
 
 def get_user_service(
+    unit_of_work: UnitOfWork = Depends(get_user_unit_of_work),
     repository: UserRepository = Depends(get_user_repository),
-    mapper: UserMapper = Depends(get_user_mapper)
+    mapper: UserMapper = Depends(get_user_mapper),
+    redis: RedisCache = Depends(get_redis),
 ) -> UserService:
-    return UserService(repository, mapper)
+    return UserService(unit_of_work, repository, mapper, redis)
 
-
-def get_transactional_user_service(
-    repository: UserRepository = Depends(get_transactional_user_repository),
-    mapper: UserMapper = Depends(get_user_mapper)
-) -> UserService:
-    return UserService(repository, mapper)
 
 GetUserService = Annotated[
     UserService,
     Depends(get_user_service),
-]
-
-TransactionalUserService = Annotated[
-    UserService,
-    Depends(get_transactional_user_service),
 ]
