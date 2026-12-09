@@ -7,6 +7,10 @@ def create_test_user():
         'username': 'test_user',
         'email': 'test_user@example.com',
         'access_granted': [],
+        'user_profile': {
+            'display_name': 'Test user',
+            'bio': 'Test user profile',
+        },
     }
 
 

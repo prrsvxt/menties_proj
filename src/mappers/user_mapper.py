@@ -9,7 +9,7 @@ class UserMapper:
 
     def user_create_map(self, data: UserCreate) -> UserModel:
         return UserModel(
-            **data.model_dump(exclude={'access_granted'}),
+            **data.model_dump(exclude={'access_granted', 'user_profile'}),
             access_granted=[
                 self.access_grant_map(access)
                 for access in data.access_granted

@@ -19,8 +19,21 @@ class UserSchema(BaseUser):
         from_attributes=True,
     )
 
+class UserProfileCreate(BaseModel):
+    display_name: str = Field(min_length=3)
+    bio: str | None = None
+
+class UserProfileResponse(UserProfileCreate):
+    id: UUID
+    user_id: UUID
+
+    model_config = ConfigDict(
+        from_attributes=True,
+    )
+
 class UserCreate(BaseUser):
     access_granted: list[AccessGrantCreate] = Field(default_factory=list)
+    user_profile: UserProfileCreate
 
 class UserUpdate(BaseUser):
     username: str | None = None
@@ -33,5 +46,6 @@ class UserResponse(BaseUser):
     user_role: UserRole
     updated_at: datetime | None
     access_granted: list[AccessGrantResponse] = Field(default_factory=list)
+    user_profile: UserProfileResponse | None = None
 
     model_config = ConfigDict(from_attributes=True)

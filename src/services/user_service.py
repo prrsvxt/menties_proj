@@ -1,22 +1,37 @@
 from uuid import UUID
 
 from src.mappers.user_mapper import UserMapper
-from src.schemas.user import UserCreate, UserUpdate, UserResponse
+from src.schemas.user import (
+    UserCreate, 
+    UserUpdate, 
+    UserResponse,
+    UserProfileResponse,
+    UserProfileCreate,
+)
 from src.exceptions.general_errors import NotFoundError
 from src.models.users import UserModel
 from src.services.service import Service
 from src.infrastructure.redis_cache import RedisCache
 from src.infrastructure.unit_of_work import UnitOfWork
 from src.repositories.user_repository import UserRepository
+from src.infrastructure.user_profile_client import UserProfileClient
 
 class UserService(Service):
     CACHE_VERSION = 'v1'
 
-    def __init__(self, unit_of_work: UnitOfWork, repository: UserRepository, mapper: UserMapper, redis: RedisCache):
+    def __init__(
+            self, 
+            unit_of_work: UnitOfWork, 
+            repository: UserRepository, 
+            mapper: UserMapper, 
+            redis: RedisCache,
+            user_profile_client: UserProfileClient,
+        ):
         self.unit_of_work = unit_of_work
         self.repository = repository
         self.mapper = mapper
         self.redis = redis
+        self.user_profile_client = user_profile_client
 
     @classmethod
     def user_key(cls, user_id: UUID) -> str:
@@ -41,6 +56,10 @@ class UserService(Service):
             return UserResponse.model_validate_json(cached_user)
         user = await self._get_user_by_id(user_id=user_id)
         user_response = self.mapper.user_response_map(user)
+
+        user_profile = await self.user_profile_client.get_user_profile(user_id)
+        user_response.user_profile = user_profile
+
         await self.redis.set(
             self.user_key(user_id),
             user_response.model_dump_json()
@@ -51,7 +70,12 @@ class UserService(Service):
         user_data = self.mapper.user_create_map(data)
         async with self.unit_of_work:
             user = await self.repository.create_user(user_data)
-        return self.mapper.user_response_map(user)
+
+        user_profile = await self.user_profile_client.create_user_profile(user.id, data.user_profile)
+
+        user_response = self.mapper.user_response_map(user)
+        user_response.user_profile = user_profile
+        return user_response
 
     async def update_user(self, user_id: UUID, data: UserUpdate) -> UserResponse:
         async with self.unit_of_work:

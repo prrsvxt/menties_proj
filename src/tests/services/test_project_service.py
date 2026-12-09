@@ -32,7 +32,7 @@ async def create_projects(
 
 
 @pytest_asyncio.fixture(scope='function', loop_scope='function')
-async def project_service(session_factory, redis_cache) -> ProjectService:
+async def project_service(session_factory, redis_cache):
     async with session_factory() as session:
         unit_of_work = UnitOfWork(session)
         repository = ProjectRepository(session)
